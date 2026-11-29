@@ -100,18 +100,38 @@ export default Plugin.define({
       hookAsync("PermissionRequest", event.sessionID, cwd)
     })
 
-    // Codex Stop: speak a completion phrase when a root session finishes a turn.
+    // SessionStart and Failure: speak the welcome or error pool for root sessions.
+    // Session metadata is never read here; a lookup inside an event handler can hang.
+    const roots = new Map<string, string | undefined>()
     const controller = new AbortController()
     void (async () => {
       try {
         for await (const event of ctx.event.subscribe({
-          types: ["session.execution.succeeded"],
+          types: ["session.created", "session.execution.failed", "session.execution.succeeded"],
           signal: controller.signal,
         })) {
+          const record = event as unknown as {
+            sessionID?: string
+            data?: { sessionID?: string; parentID?: string; location?: { directory?: string } }
+          }
+          const sessionID = record.sessionID ?? record.data?.sessionID
+          if (!sessionID) continue
+          if (event.type === "session.created") {
+            roots.set(sessionID, record.data?.parentID)
+            if (!record.data?.parentID) {
+              hookAsync("SessionStart", sessionID, record.data?.location?.directory ?? cwd)
+            }
+            continue
+          }
+          if (event.type === "session.execution.failed") {
+            if (roots.get(sessionID)) continue
+            hookAsync("Failure", sessionID, cwd)
+            continue
+          }
           try {
-            const session = await ctx.session.get({ sessionID: event.sessionID })
+            const session = await ctx.session.get({ sessionID })
             if (session.parentID) continue
-            hookAsync("Stop", event.sessionID, session.location?.directory ?? cwd)
+            hookAsync("Stop", sessionID, session.location?.directory ?? cwd)
           } catch (error) {
             log(
               `execution.succeeded handling failed: ${
