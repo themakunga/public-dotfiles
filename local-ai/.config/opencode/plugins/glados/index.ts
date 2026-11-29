@@ -100,14 +100,13 @@ export default Plugin.define({
       hookAsync("PermissionRequest", event.sessionID, cwd)
     })
 
-    // SessionStart and Failure: speak the welcome or error pool for root sessions.
-    // Session metadata is never read here; a lookup inside an event handler can hang.
-    const roots = new Map<string, string | undefined>()
+    // Resolve the actual session before speaking: events can arrive from other locations.
+    const sessions = new Map<string, { parentID?: string; directory: string }>()
     const controller = new AbortController()
     void (async () => {
       try {
         for await (const event of ctx.event.subscribe({
-          types: ["session.created", "session.execution.failed", "session.execution.succeeded"],
+          types: ["session.created", "session.tool.failed", "session.execution.failed", "session.execution.succeeded"],
           signal: controller.signal,
         })) {
           const record = event as unknown as {
@@ -117,28 +116,29 @@ export default Plugin.define({
           const sessionID = record.sessionID ?? record.data?.sessionID
           if (!sessionID) continue
           if (event.type === "session.created") {
-            roots.set(sessionID, record.data?.parentID)
+            const directory = record.data?.location?.directory
+            if (!directory || directory !== cwd) continue
+            sessions.set(sessionID, { parentID: record.data?.parentID, directory })
             if (!record.data?.parentID) {
-              hookAsync("SessionStart", sessionID, record.data?.location?.directory ?? cwd)
+              hookAsync("SessionStart", sessionID, directory)
             }
             continue
           }
-          if (event.type === "session.execution.failed") {
-            if (roots.get(sessionID)) continue
-            hookAsync("Failure", sessionID, cwd)
-            continue
-          }
-          try {
-            const session = await ctx.session.get({ sessionID })
-            if (session.parentID) continue
-            hookAsync("Stop", sessionID, session.location?.directory ?? cwd)
-          } catch (error) {
-            log(
-              `execution.succeeded handling failed: ${
-                error instanceof Error ? error.message : String(error)
-              }`,
-            )
-          }
+          void (async () => {
+            try {
+              let session = sessions.get(sessionID)
+              if (!session) {
+                const info = await ctx.session.get({ sessionID })
+                if (!info.location?.directory || info.location.directory !== cwd) return
+                session = { parentID: info.parentID, directory: info.location.directory }
+                sessions.set(sessionID, session)
+              }
+              if (session.parentID) return
+              hookAsync(event.type === "session.execution.succeeded" ? "Stop" : "Failure", sessionID, session.directory)
+            } catch (error) {
+              log(`session event handling failed: ${error instanceof Error ? error.message : String(error)}`)
+            }
+          })()
         }
       } catch (error) {
         if (!controller.signal.aborted) {
