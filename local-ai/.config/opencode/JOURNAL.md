@@ -55,6 +55,18 @@ and replaces the file atomically. A concurrent change, existing lock, symbolic l
 or path outside that vault fails without overwriting the note. Review and publish
 with the matching skill task afterward.
 
+## Automatic fallback
+
+The local `journal` plugin adds the exact entry and publish commands to each
+primary model request and, after a successful turn, appends one entry when the
+turn edited files or ran tools. It derives Work from the user prompts, Files from
+edit and write tools, and uses the host's local clock. The plugin skips its
+fallback when `journal-current.md` changed after the turn's prompt, so an
+agent-written entry always wins. Entries written this way say they were
+auto-captured and are not independently verified. Prefer writing the entry
+yourself; the plugin exists so a session is never silently missing from the
+journal.
+
 Avoid wrapping these commands in temporary scripts, shell substitutions,
 redirections or combined shell blocks. The entry command opens its input file
 itself. Installation, arbitrary shell execution and unrelated Git commands remain

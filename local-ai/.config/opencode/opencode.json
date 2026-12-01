@@ -1,6 +1,6 @@
 {
   "$schema": "https://opencode.ai/config.json",
-  "plugins": ["-opencode.provider.openai-context-caps"],
+  "plugins": ["-opencode.provider.openai-context-caps", "./plugins/journal"],
   "model": "local/auto",
   "instructions": [
     "~/.vaults/amgmt/agents/SOUL.md",
