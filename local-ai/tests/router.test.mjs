@@ -70,3 +70,68 @@ test("a conservative context estimate never sends the first attempt straight to 
   assert.equal(f.switches[0].providerID,"local")
   assert.ok(["coder","reasoning"].includes(f.switches[0].id))
 })
+
+const FREE = {input:0,output:0,cache:{read:0,write:0}}
+const freeModel = (id,context=1048576,providerID="opencode") => ({providerID,id,enabled:true,limit:{context},cost:[FREE]})
+
+test("rotates among free OpenCode models before any paid fallback",async()=>{
+  const f=fixture(); await installRouter(f.ctx,policy)
+  const original=f.ctx.model.list
+  f.ctx.model.list=async()=>({data:(await original()).data.concat([
+    freeModel("hy4-flash-free",1048576),
+    freeModel("big-pickle",200000),
+    freeModel("paid-flash",1048576), {...freeModel("paid-flash",1048576),cost:[{input:1,output:1,cache:{read:0,write:0}}]},
+    freeModel("off-free",1048576), {...freeModel("off-free",1048576),enabled:false},
+  ].filter((m,i,a)=>a.findIndex(x=>x.id===m.id&&x.providerID===m.providerID&&x.enabled===m.enabled)===i))})
+  await f.hooks.prompt({sessionID:"test",prompt:{text:"Explain DNS"}})
+  const chain=[]; const count=f.switches.length
+  while(true){
+    const event={sessionID:"test",model:f.session.model,error:{type:"provider.internal"}}
+    await f.hooks.retry(event)
+    if(event.decision?.retry!==true) break
+    chain.push(f.switches.at(-1))
+  }
+  const ids=chain.map(m=>m.providerID+"/"+m.id)
+  assert.ok(ids.includes("opencode/hy4-flash-free"), ids.join(","))
+  assert.ok(ids.includes("opencode/big-pickle"), ids.join(","))
+  assert.ok(!ids.some(id=>id.startsWith("opencode/paid-flash")), ids.join(","))
+  assert.ok(!ids.some(id=>id.startsWith("opencode/off-free")), ids.join(","))
+  // free OpenCode models come before the paid cloud fallback
+  assert.ok(ids.indexOf("opencode/hy4-flash-free")<ids.indexOf(policy.fallback.providerID+"/"+policy.fallback.id))
+  // widest free OpenCode context first
+  assert.ok(ids.indexOf("opencode/hy4-flash-free")<ids.indexOf("opencode/big-pickle"))
+  // nothing after the final candidate
+  assert.equal(f.switches.length, count+ids.length)
+})
+
+test("rescues a session pinned to a model that no longer exists",async()=>{
+  const f=fixture({providerID:"opencode",id:"removed-model"}); await installRouter(f.ctx,policy)
+  const original=f.ctx.model.list
+  f.ctx.model.list=async()=>({data:(await original()).data.concat([freeModel("hy4-flash-free")])})
+  await f.hooks.prompt({sessionID:"test",prompt:{text:"Explain DNS"}})
+  assert.equal(f.switches.at(-1).providerID,"local")
+  assert.ok(f.session.model)
+})
+
+test("a failure on a free OpenCode model advances to the next candidate",async()=>{
+  const f=fixture(); await installRouter(f.ctx,policy)
+  const original=f.ctx.model.list
+  f.ctx.model.list=async()=>({data:(await original()).data.concat([freeModel("hy4-flash-free"),freeModel("big-pickle",200000)])})
+  await f.hooks.prompt({sessionID:"test",prompt:{text:"Explain DNS"}})
+  const first=f.switches.at(-1)
+  const event={sessionID:"test",model:first,error:{type:"provider.rate_limit",message:"out of tokens"}}
+  await f.hooks.retry(event)
+  assert.equal(event.decision.retry,true)
+  assert.equal(f.switches.at(-1).providerID,"opencode")
+  assert.notEqual(f.switches.at(-1).id,first.id)
+})
+
+test("freeFallback false and a null fallback keep only local models",async()=>{
+  const f=fixture(); await installRouter(f.ctx,{...policy,freeFallback:false,fallback:null})
+  const original=f.ctx.model.list
+  f.ctx.model.list=async()=>({data:(await original()).data.filter(m=>m.providerID==="local").concat([freeModel("hy4-flash-free")])})
+  await f.hooks.prompt({sessionID:"test",prompt:{text:"Explain DNS"}})
+  let guard=0
+  while(guard++<10){ const event={sessionID:"test",model:f.session.model,error:{type:"provider.internal"}}; await f.hooks.retry(event); if(event.decision?.retry!==true) break }
+  assert.ok(f.switches.every(m=>m.providerID==="local"), JSON.stringify(f.switches))
+})

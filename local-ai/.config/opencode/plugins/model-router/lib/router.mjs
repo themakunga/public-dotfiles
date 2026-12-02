@@ -1,7 +1,24 @@
-export function candidates(policy, prompt) {
+export function isFree(info) {
+  const cost = Array.isArray(info.cost) ? info.cost : []
+  return cost.length > 0 && cost.every(entry =>
+    (entry.input ?? 0) === 0 && (entry.output ?? 0) === 0 &&
+    (entry.cache?.read ?? 0) === 0 && (entry.cache?.write ?? 0) === 0)
+}
+
+// Free, enabled OpenCode models, widest context first, appended before any paid fallback.
+export function freeOpenCode(available, seen = new Set()) {
+  return available
+    .filter(info => info.providerID === "opencode" && info.enabled !== false && info.id && isFree(info))
+    .filter(info => !seen.has("opencode/" + info.id))
+    .sort((a, b) => (b.limit?.context ?? 0) - (a.limit?.context ?? 0))
+    .map(info => ({ providerID: "opencode", id: info.id }))
+}
+
+export function candidates(policy, prompt, extra = []) {
   const capability = policy.rules.find((rule) => new RegExp(rule.pattern, "i").test(prompt))?.capability ?? policy.default
   const local = policy.models[capability] ?? policy.models.text
-  return [...local.map((id) => ({ providerID: "local", id })), policy.fallback]
+  const models = [...local.map((id) => ({ providerID: "local", id })), ...extra]
+  return policy.fallback ? [...models, policy.fallback] : models
 }
 
 export async function installRouter(ctx, policy) {
@@ -27,19 +44,26 @@ export async function installRouter(ctx, policy) {
   await ctx.session.hook("prompt", async (event) => {
     const session = await ctx.session.get({ sessionID: event.sessionID })
     const previous = sessions.get(event.sessionID) ?? await ctx.storage.get("route/" + event.sessionID)
+    const { data: available = [] } = await ctx.model.list()
     const selection = session.model ?? (await ctx.model.default()).data
     const managed = selection?.providerID === "local" && selection.id === "auto"
     const continuing = previous && selection?.providerID === previous.selected?.providerID && selection?.id === previous.selected?.id
-    if (!managed && !continuing) return
+    // A session pinned to a model that no longer exists still needs a usable model.
+    const exists = available.some(info => info.providerID === selection?.providerID && info.id === selection?.id)
+    if (!managed && !continuing && exists) return
     // shortcut: reported tokens plus UTF-8 prompt bytes/headroom; native compaction handles tokenizer differences.
     const required = (session.tokens?.input ?? 0) + Buffer.byteLength(event.prompt.text ?? "", "utf8") + policy.headroom
-    const state = { models: candidates(policy, event.prompt.text ?? ""), required, index: -1 }
+    const seen = new Set()
+    if (selection) seen.add(selection.providerID + "/" + selection.id)
+    if (policy.fallback) seen.add(policy.fallback.providerID + "/" + policy.fallback.id)
+    const extra = policy.freeFallback === false ? [] : freeOpenCode(available, seen)
+    const state = { models: candidates(policy, event.prompt.text ?? "", extra), required, index: -1 }
     sessions.set(event.sessionID, state)
     if (!await select(event.sessionID, state)) throw new Error("No configured model has enough context or an available provider")
   })
   await ctx.session.hook("retry", async (event) => {
     const state = sessions.get(event.sessionID)
-    if (!state || event.model.providerID !== "local" || event.agent === "title") return
+    if (!state || event.agent === "title") return
     if (event.error.type.match(/cancel|permission|abort/i)) return
     if (await select(event.sessionID, state, state.index + 1)) {
       event.decision = { retry: true, delay: 0 }
