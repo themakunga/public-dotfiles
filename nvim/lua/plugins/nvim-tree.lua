@@ -71,7 +71,8 @@ M.plugin = function()
 
     filters = {
       dotfiles = false,
-      exclude = { '.env' },  -- mostrar aunque esté en .gitignore
+      -- Keep independent app repositories visible without exposing their ignored build files.
+      exclude = { '.env', '/apps$', '/apps/[^/]+$' },
       custom = {
         '^\\.git$',
         -- macOS
