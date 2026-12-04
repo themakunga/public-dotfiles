@@ -5,3 +5,6 @@
   path = /Users/nicolas/.gitconfig.nix-managed
 [pull]
 	rebase = false
+[user]
+	name = Nicolas Villarroel
+	email = nmartinezv@icloud.com
