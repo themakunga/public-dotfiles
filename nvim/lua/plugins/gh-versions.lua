@@ -36,14 +36,17 @@ local function fetch_version(token, owner, repo, ref, bufnr, lnum)
     local ok, data = pcall(vim.json.decode, res.stdout)
     if not ok or type(data) ~= 'table' or not data.tag_name then return end
     local latest     = data.tag_name
-    local up_to_date = latest == ref
+    local major = ref:match('^v(%d+)$')
+    local same_major = major and major == latest:match('^v(%d+)%.%d+%.%d+$')
+    local up_to_date = latest == ref or same_major
     vim.schedule(function()
       if not vim.api.nvim_buf_is_valid(bufnr) then return end
       _cache[bufnr] = _cache[bufnr] or {}
       _cache[bufnr][lnum] = {
         severity = up_to_date and vim.diagnostic.severity.INFO or vim.diagnostic.severity.WARN,
         message  = up_to_date
-          and ('✓ %s/%s@%s is latest'):format(owner, repo, ref)
+          and (same_major and ('✓ %s/%s@%s tracks the latest major'):format(owner, repo, ref)
+            or ('✓ %s/%s@%s is latest'):format(owner, repo, ref))
           or  ('⬆ %s/%s: %s → %s'):format(owner, repo, ref, latest),
       }
       flush_diags(bufnr)
