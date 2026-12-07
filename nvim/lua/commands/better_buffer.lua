@@ -33,8 +33,15 @@ M.load = function()
         local mark = vim.api.nvim_buf_get_mark(args.buf, '"')
         local line_count = vim.api.nvim_buf_line_count(args.buf)
         if mark[1] > 0 and mark[1] <= line_count then
+          local win = vim.api.nvim_get_current_win()
           vim.schedule(function()
-            vim.cmd('normal! zz')
+            if
+              vim.api.nvim_get_current_win() == win
+              and vim.api.nvim_get_current_buf() == args.buf
+              and vim.api.nvim_get_mode().mode ~= 't'
+            then
+              vim.cmd('normal! zz')
+            end
           end)
         end
       end,
