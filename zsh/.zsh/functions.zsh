@@ -103,3 +103,12 @@ if [[ -z "$TMUX" && -n "$SSH_TTY" ]] && command -v tmux &>/dev/null; then
     fi
   fi
 fi
+
+# nchat needs a terminal that supports redefining colors inside tmux.
+nchat() {
+  if [[ -n "$TMUX" ]]; then
+    TERM=xterm-256color command nchat "$@"
+  else
+    command nchat "$@"
+  fi
+}
