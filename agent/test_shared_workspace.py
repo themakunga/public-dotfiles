@@ -11,7 +11,7 @@ spec = importlib.util.spec_from_file_location('workspace', Path(__file__).with_n
 workspace = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(workspace)
 JOURNAL_SKILL = Path.home() / '.vaults/amgmt/skills/obsidian-journal'
-SETTINGS = {'date_format':'yyyy-MM-dd','time_format':'HH:mm','agents':['Codex','Claude Code','OpenCode','Gemini','Hermes','OpenClaw','ZeroClaw'],'authorized_dirs':[]}
+SETTINGS = {'date_format':'yyyy-MM-dd','time_format':'HH:mm','agents':['Codex','Claude Code','OpenCode','Gemini','OpenClaw','ZeroClaw'],'authorized_dirs':[]}
 
 
 class WorkspaceTests(unittest.TestCase):
@@ -21,7 +21,7 @@ class WorkspaceTests(unittest.TestCase):
             source = Path(tmp) / 'shared'; source.mkdir(); (source / 'SKILL.md').write_text('default')
             canonical = home / '.agents/skills/shared'; canonical.mkdir(parents=True)
             (canonical / 'SKILL.md').write_text('canonical override')
-            conflicting = home / '.hermes/skills/shared'; conflicting.mkdir(parents=True)
+            conflicting = home / '.gemini/skills/shared'; conflicting.mkdir(parents=True)
             (conflicting / 'SKILL.md').write_text('runtime override')
             auth = home / '.codex/auth.json'; auth.parent.mkdir(); auth.write_text('untouched private fixture')
             names = workspace.share_skills(home, [source])

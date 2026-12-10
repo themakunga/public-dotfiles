@@ -22,7 +22,7 @@ temporary Markdown file. Follow the skill's templates, ordering and locking.
 Routine maintenance is already authorized and stays silent. Preserve concurrent
 edits; request user action only for an unresolved error that actually requires it.
 
-Runtime names are `Codex`, `Claude Code`, `OpenCode`, `Gemini`, `Hermes`,
+Runtime names are `Codex`, `Claude Code`, `OpenCode`, `Gemini`,
 `OpenClaw` and `ZeroClaw`. llama.cpp is an inference backend: its tool-capable
 client performs the journal workflow. A raw llama.cpp completion has no filesystem
 tools and cannot independently execute journal maintenance.

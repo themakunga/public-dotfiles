@@ -14,7 +14,7 @@ import tomllib
 
 
 RUNTIMES = ('.codex/skills', '.claude/skills', '.config/opencode/skills',
-            '.gemini/skills', '.hermes/skills', '.openclaw/skills',
+            '.gemini/skills', '.openclaw/skills',
             '.openclaw/workspace/skills', '.zeroclaw/skills', '.zeroclaw/workspace/skills')
 
 
@@ -195,7 +195,7 @@ def main():
             if not zero.is_absolute() or not zero.resolve().is_relative_to(home):
                 raise ValueError('The configured ZeroClaw workspace is outside this runtime home')
     names = share_skills(home, sources, [zero / 'skills'])
-    for relative in ['.codex/AGENTS.md', '.claude/CLAUDE.md', '.gemini/GEMINI.md', '.hermes/SOUL.md', '.openclaw/workspace/SOUL.md', '.zeroclaw/workspace/SOUL.md']:
+    for relative in ['.codex/AGENTS.md', '.claude/CLAUDE.md', '.gemini/GEMINI.md', '.openclaw/workspace/SOUL.md', '.zeroclaw/workspace/SOUL.md']:
         link(home, wiki / 'agents/SOUL.md', home / relative)
     for workspace in [home / '.openclaw/workspace', zero]:
         link(home, dotfiles / 'agent/WORKSPACE.md', workspace / 'AGENTS.md')
