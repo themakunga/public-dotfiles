@@ -20,7 +20,7 @@ Repositorio centralizado para el almacenamiento, versionado y despliegue de arch
 | macOS desktop       | [aerospace](aerospace/), [yabai](yabai/), [skhd](skhd/)                                                          | Window management and shortcuts; enabled components depend on the host.                               |
 | CLI tools           | [git](git/), [gh](gh/), [lazygit](lazygit/), [yazi](yazi/), [btop](btop/)                                        | Git workflows, file navigation and monitoring.                                                        |
 | Dictation and media | [handy](handy/README.md), [cliamp](cliamp/README.md)                                                             | Offline bilingual dictation and public podcast/radio starter settings.                                |
-| Agents              | [agent](agent/), [codex](codex/), [claude](claude/), [hermes](hermes/), [gemini](gemini/), [zeroclaw](zeroclaw/) | Public runtime settings; private identity, authentication and speech catalogs are managed separately. |
+| Agents              | [agent](agent/), [codex](codex/), [claude](claude/), [gemini](gemini/), [zeroclaw](zeroclaw/) | Public runtime settings; private identity, authentication and speech catalogs are managed separately. |
 
 Directories are deployed selectively. Their presence here does not mean every
 application is enabled on every host.
