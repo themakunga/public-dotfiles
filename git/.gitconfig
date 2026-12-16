@@ -8,3 +8,5 @@
 [user]
 	name = Nicolas Villarroel
 	email = nmartinezv@icloud.com
+[includeIf "gitdir/i:~/Projects/Bbook/"]
+	path = ~/.gitconfig.workspaces/bbook
