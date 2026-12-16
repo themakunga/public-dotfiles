@@ -57,11 +57,24 @@ M.plugin = function()
 
   local opts = {
     hijack_cursor = true,
+    hijack_directories = { auto_open = false },
     sync_root_with_cwd = true,
+    actions = { open_file = { quit_on_open = true } },
     on_attach = on_attach,
     view = {
-      side = 'right',
-      width = 40,
+      float = {
+        enable = true,
+        open_win_config = function()
+          return {
+            relative = 'editor',
+            border = 'rounded',
+            row = 0,
+            col = 0,
+            width = math.max(1, math.min(40, vim.o.columns - 2)),
+            height = math.max(1, vim.o.lines - 4),
+          }
+        end,
+      },
     },
     renderer = {
       highlight_git = true,
