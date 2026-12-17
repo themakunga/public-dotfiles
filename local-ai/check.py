@@ -12,6 +12,30 @@ ROOT = Path(__file__).resolve().parent.parent
 
 
 class LocalAI(unittest.TestCase):
+    def test_qwen27b_profile_stow_and_route(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            home = Path(tmp)
+            for package in ('local-ai', 'local-ai-qwen27b'):
+                subprocess.run(['stow', '-d', str(ROOT), '-t', str(home), package], check=True)
+            env = os.environ | {'HOME': str(home)}
+            presets = configparser.ConfigParser()
+            presets.read(home / '.config/ai/host/models.ini')
+            self.assertEqual(set(presets.sections()), {'*', 'flash', 'reasoning'})
+            base = json.loads((home / '.config/opencode/opencode.json').read_text())
+            host = json.loads((home / '.config/opencode/opencode.jsonc').read_text())
+            models = base['providers']['local']['models'] | host['providers']['local']['models']
+            for name, model in models.items():
+                if not model.get('disabled'):
+                    self.assertEqual(model['limit']['context'], int(presets[model.get('modelID', name)]['ctx-size']))
+            for prompt, chain in [
+                ('¿Qué es DNS?', ('flash', 'reasoning')),
+                ('Implementa una función en Python', ('reasoning', 'flash')),
+            ]:
+                result = subprocess.check_output([home / '.local/bin/ai-route', prompt], env=env, text=True)
+                route = json.loads(result)
+                self.assertEqual(route['model'], chain[0])
+                self.assertEqual(route['candidates'], [f'local/{name}' for name in chain] + ['openai/gpt-6.1-sol'])
+
     def test_context_and_published_presets(self):
         config = json.loads((ROOT / 'local-ai/.config/opencode/opencode.json').read_text())
         self.assertIn('~/.config/opencode/JOURNAL.md', config['instructions'])

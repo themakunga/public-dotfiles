@@ -13,7 +13,7 @@ while [[ $# -gt 0 ]]; do
 done
 if [[ $# -eq 0 && -z "$cap$input$output" ]]; then
   model=${model:-auto}
-  case "$model" in auto|flash|fast|coder|reasoning) ;; *) die 'Unknown chat model';; esac
+  [[ "$model" == auto ]] || chat_model "$model" || die "Chat model unavailable: $model"
   exec opencode mini --model "local/$model"
 fi
 [[ $# -gt 0 ]] || die 'Provide a prompt'
@@ -26,7 +26,7 @@ fi
 printf 'Capability: %s; model: %s\n' "$cap" "$model" >&2
 case "$cap" in
   text|code|reasoning)
-    case "$model" in auto|flash|fast|coder|reasoning) ;; *) die 'Unknown chat model';; esac
+    [[ "$model" == auto ]] || chat_model "$model" || die "Chat model unavailable: $model"
       exec opencode run --model "local/$model" "$prompt" ;;
   image) if [[ -n "$output" ]]; then exec ai-image "$prompt" "$output"; else exec ai-image "$prompt"; fi ;;
   vision) [[ -n "$input" ]] || die 'Use --input IMAGE'; exec ai-vision "$input" "$prompt" ;;

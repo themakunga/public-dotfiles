@@ -1,5 +1,19 @@
 #!/usr/bin/env bash
 source "$HOME/.config/ai/common.sh"
 [[ $# -gt 0 ]] || die 'Usage: ai-route <prompt>'
-cap=$(jq -er --arg prompt "$*" 'first(.rules[] | select(.pattern as $p | $prompt | test($p; "i")) | .capability) // .default' "$AI_CONFIG/routing.json")
-jq -e --slurpfile policy "$AI_CONFIG/routing.json" --arg cap "$cap" '.[$cap] + {capability:$cap, candidates: (($policy[0].models[$cap] // []) | map("local/" + .)) + (if $policy[0].models[$cap] then [($policy[0].fallback.providerID + "/" + $policy[0].fallback.id)] else [] end)} | select(.model != null)' "$AI_CONFIG/capabilities.json"
+policy=("$AI_CONFIG/routing.json")
+if [[ -f "$AI_CONFIG/host/routing.json" ]]; then policy+=("$AI_CONFIG/host/routing.json"); fi
+jq -es --arg prompt "$*" --slurpfile capabilities "$AI_CONFIG/capabilities.json" '
+  add as $policy
+  | (first($policy.rules[] | select(.pattern as $p | $prompt | test($p; "i")) | .capability) // $policy.default) as $cap
+  | $capabilities[0][$cap] | select(.model != null)
+  | . + {
+      capability: $cap,
+      model: ($policy.models[$cap][0] // .model),
+      candidates: (($policy.models[$cap] // []) | map("local/" + .))
+        + (if $policy.models[$cap] and $policy.fallback
+           then [($policy.fallback.providerID + "/" + $policy.fallback.id)]
+           else []
+           end)
+    }
+' "${policy[@]}"

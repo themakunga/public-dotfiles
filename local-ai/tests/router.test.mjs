@@ -4,6 +4,10 @@ import { readFile } from "node:fs/promises"
 import { candidates, installRouter } from "../.config/opencode/plugins/model-router/lib/router.mjs"
 
 const policy = JSON.parse(await readFile(new URL("../.config/ai/routing.json", import.meta.url)))
+const qwen27b = {
+  ...policy,
+  ...JSON.parse(await readFile(new URL("../../local-ai-qwen27b/.config/ai/host/routing.json", import.meta.url))),
+}
 
 function fixture(model = {providerID:"local",id:"auto"}, tokens = 0) {
   const hooks = {}; const switches = []; const storage = new Map()
@@ -80,9 +84,9 @@ test("rotates among free OpenCode models before any paid fallback",async()=>{
   f.ctx.model.list=async()=>({data:(await original()).data.concat([
     freeModel("hy4-flash-free",1048576),
     freeModel("big-pickle",200000),
-    freeModel("paid-flash",1048576), {...freeModel("paid-flash",1048576),cost:[{input:1,output:1,cache:{read:0,write:0}}]},
-    freeModel("off-free",1048576), {...freeModel("off-free",1048576),enabled:false},
-  ].filter((m,i,a)=>a.findIndex(x=>x.id===m.id&&x.providerID===m.providerID&&x.enabled===m.enabled)===i))})
+    {...freeModel("paid-flash",1048576),cost:[{input:1,output:1,cache:{read:0,write:0}}]},
+    {...freeModel("off-free",1048576),enabled:false},
+  ])})
   await f.hooks.prompt({sessionID:"test",prompt:{text:"Explain DNS"}})
   const chain=[]; const count=f.switches.length
   while(true){
@@ -118,12 +122,44 @@ test("a failure on a free OpenCode model advances to the next candidate",async()
   const original=f.ctx.model.list
   f.ctx.model.list=async()=>({data:(await original()).data.concat([freeModel("hy4-flash-free"),freeModel("big-pickle",200000)])})
   await f.hooks.prompt({sessionID:"test",prompt:{text:"Explain DNS"}})
+  for(const id of policy.models.text.slice(1).concat("hy4-flash-free")){
+    await f.hooks.retry({sessionID:"test",model:f.session.model,error:{type:"provider.internal"}})
+    assert.equal(f.session.model.id,id)
+  }
   const first=f.switches.at(-1)
   const event={sessionID:"test",model:first,error:{type:"provider.rate_limit",message:"out of tokens"}}
   await f.hooks.retry(event)
   assert.equal(event.decision.retry,true)
   assert.equal(f.switches.at(-1).providerID,"opencode")
   assert.notEqual(f.switches.at(-1).id,first.id)
+})
+
+test("qwen27b uses its two local models before Codex even if free models are available", async () => {
+  for (const [text, ids] of [
+    ["¿Qué es DNS?", ["flash", "reasoning"]],
+    ["Implementa una función en Python", ["reasoning", "flash"]],
+  ]) {
+    const f = fixture()
+    const list = f.ctx.model.list
+    f.ctx.model.list = async () => ({data: (await list()).data.concat(freeModel("hy4-flash-free"))})
+    await installRouter(f.ctx, qwen27b)
+    await f.hooks.prompt({sessionID: "test", prompt: {text}})
+    for (const id of ids) {
+      assert.deepEqual(f.session.model, {providerID: "local", id})
+      await f.hooks.retry({sessionID: "test", model: f.session.model, error: {type: "provider.internal"}})
+    }
+    assert.deepEqual(f.session.model, policy.fallback)
+  }
+})
+
+test("an explicit model choice clears retry routing from the previous prompt", async () => {
+  const f = fixture()
+  await installRouter(f.ctx, qwen27b)
+  await f.hooks.prompt({sessionID: "test", prompt: {text: "Explain DNS"}})
+  f.session.model = {providerID: "local", id: "reasoning"}
+  await f.hooks.prompt({sessionID: "test", prompt: {text: "Explain DNS"}})
+  await f.hooks.retry({sessionID: "test", model: f.session.model, error: {type: "provider.internal"}})
+  assert.deepEqual(f.switches, [{providerID: "local", id: "flash"}])
 })
 
 test("freeFallback false and a null fallback keep only local models",async()=>{

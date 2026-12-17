@@ -1,0 +1,8 @@
+{
+  "models": {
+    "text": ["flash", "reasoning"],
+    "code": ["reasoning", "flash"],
+    "reasoning": ["reasoning", "flash"]
+  },
+  "freeFallback": false
+}

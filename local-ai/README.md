@@ -16,6 +16,31 @@ ai --model coder "Explain this code"
 ai --model reasoning "Compare these designs"
 ```
 
+Outer Heaven sets `my.apps.llama.profile = "qwen27b"` in Nix. The
+`applicationModules.ai` bundle adds the matching `local-ai-qwen27b` Stow
+package on any host that selects this profile. Its two presets
+are Qwen3.5 0.8B Q4_K_M (`local/flash`, 32,768 tokens) and Qwen3.8 27B Q4_K_M
+(`local/reasoning`, 65,536 tokens). The 27B weights need about 19.4 GB of disk
+space and are downloaded on first use. The service is bound to localhost and
+keeps at most one model loaded. Run `ai-route "Explain DNS"` to preview the
+route, `ai "Explain DNS"` to use it, or `ai --model reasoning "Review this code"`
+to pin the larger model for a request.
+
+When replacing or removing an existing profile, unstow its package before
+activation so the old overlay does not remain in the home directory.
+
+The `qwen27b` router tries the small model first for quick questions and
+the 27B model first for coding or reasoning. It tries compatible local models
+before the native OpenAI Codex fallback. This policy excludes free OpenCode
+models. Independently, `my.apps.opencode.disableFreeModels = true` hides free
+models in OpenCode and excludes them from automatic routing on any host.
+Connect OpenAI with ChatGPT in
+OpenCode using `/connect` to enable the Codex fallback. Explicit local model
+selection keeps the request local. Automatic fallback can send the prompt and
+session context to OpenAI after local errors.
+
+### Default presets
+
 The router loads at most one model at a time and downloads missing Q4_K_M weights
 from Hugging Face on demand. Flash uses Qwen3 0.6B, fast uses Qwen3 4B, coder uses
 Qwen2.5 Coder 7B, and reasoning uses Qwen3 8B. Flash is a local quick-question
@@ -47,7 +72,8 @@ does not remove earlier Git history.
 
 The native `model-router` plugin defaults to `local/auto`, classifies the task
 using `~/.config/ai/routing.json`, skips models with insufficient reported context,
-and tries all eligible local alternatives before `openai/gpt-6.1-sol`. It switches
+and tries all eligible local alternatives before cloud providers. The default
+policy can try available free OpenCode models before `openai/gpt-6.1-sol`. It switches
 models through the native retry hook within the same conversation and rechecks
 local models on the next user prompt. Explicit model choices bypass the router.
 The OpenAI fallback uses the current user's existing `/connect` authentication;
@@ -60,6 +86,6 @@ unknown-model rejection and published client/server context agreement. These
 checks use command stubs and do not download weights or exercise model inference.
 
 Run `node --test local-ai/tests/router.test.mjs` for routing policy checks and
-`python3 local-ai/tests/native-router.py` for an isolated native OpenCode test
+`python3 local-ai/tests/native-router.py --qwen27b` for an isolated native OpenCode test
 using only mock localhost providers. The latter proves local-before-cloud ordering
 without downloading models or calling a real cloud API.

@@ -4,10 +4,10 @@ case "${1:-list}" in
   list|status) curl -fsS "$AI_URL/v1/models" | jq . ;;
   chat)
     [[ $# -eq 2 ]] || die 'Usage: ai-model chat flash|fast|coder|reasoning'
-    case "$2" in flash|fast|coder|reasoning) ;; *) die 'Unknown model';; esac
-    need_file "$AI_CONFIG/models.ini"
+    need_file "$AI_MODELS"
+    chat_model "$2" || die "Chat model unavailable: $2"
     lock_heavy
-    python3 - "$AI_CONFIG/models.ini" "$2" <<'PYTHON'
+    python3 - "$AI_MODELS" "$2" <<'PYTHON'
 import configparser
 import os
 import sys
@@ -18,7 +18,9 @@ common, model = presets['*'], presets[sys.argv[2]]
 args = ['llama-cli', '-hf', model['hf-repo'], '--conversation', '-c', model['ctx-size']]
 for key in ['n-gpu-layers', 'flash-attn', 'cache-type-k', 'cache-type-v']:
     args.extend(['--' + key, common[key]])
-for key in ['rope-scaling', 'rope-scale', 'yarn-orig-ctx', 'chat-template-kwargs']:
+if not common.getboolean('mmproj-auto', fallback=True):
+    args.append('--no-mmproj')
+for key in ['rope-scaling', 'rope-scale', 'yarn-orig-ctx', 'reasoning', 'chat-template-kwargs']:
     if key in model:
         args.extend(['--' + key, model[key]])
 os.execvp(args[0], args)
