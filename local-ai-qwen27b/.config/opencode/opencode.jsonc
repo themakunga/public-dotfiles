@@ -1,0 +1,43 @@
+{
+  "$schema": "https://opencode.ai/config.json",
+  "providers": {
+    "local": {
+      "models": {
+        "flash": {
+          "name": "Qwen3.5 0.8B (quick questions)",
+          "limit": { "context": 32768, "output": 2048 },
+          "capabilities": {
+            "tools": true,
+            "input": ["text"],
+            "output": ["text"],
+            "freeform": []
+          }
+        },
+        "fast": { "disabled": true },
+        "coder": { "disabled": true },
+        "reasoning": {
+          "name": "Qwen3.8 27B (Q4_K_M)",
+          "limit": { "context": 65536, "output": 8192 },
+          "capabilities": {
+            "tools": true,
+            "input": ["text"],
+            "output": ["text"],
+            "freeform": []
+          },
+          "compatibility": { "reasoningField": "reasoning_content" }
+        },
+        "auto": {
+          "name": "Local-first task router",
+          "modelID": "reasoning",
+          "limit": { "context": 65536, "output": 8192 },
+          "capabilities": {
+            "tools": true,
+            "input": ["text"],
+            "output": ["text"],
+            "freeform": []
+          }
+        }
+      }
+    }
+  }
+}

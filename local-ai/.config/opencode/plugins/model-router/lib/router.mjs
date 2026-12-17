@@ -49,8 +49,11 @@ export async function installRouter(ctx, policy) {
     const managed = selection?.providerID === "local" && selection.id === "auto"
     const continuing = previous && selection?.providerID === previous.selected?.providerID && selection?.id === previous.selected?.id
     // A session pinned to a model that no longer exists still needs a usable model.
-    const exists = available.some(info => info.providerID === selection?.providerID && info.id === selection?.id)
-    if (!managed && !continuing && exists) return
+    const exists = available.some(info => info.providerID === selection?.providerID && info.id === selection?.id && info.enabled !== false)
+    if (!managed && !continuing && exists) {
+      sessions.delete(event.sessionID)
+      return
+    }
     // shortcut: reported tokens plus UTF-8 prompt bytes/headroom; native compaction handles tokenizer differences.
     const required = (session.tokens?.input ?? 0) + Buffer.byteLength(event.prompt.text ?? "", "utf8") + policy.headroom
     const seen = new Set()

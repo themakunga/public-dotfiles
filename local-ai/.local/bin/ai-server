@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
 source "$HOME/.config/ai/common.sh"
-need_file "$AI_CONFIG/models.ini"
+need_file "$AI_MODELS"
 lock_heavy
-llama-server --models-preset "$AI_CONFIG/models.ini" --models-max 1 --host 127.0.0.1 --port 8080 "$@"
+LLAMA_ARG_MODELS_PRESET="$AI_MODELS" LLAMA_ARG_MODELS_MAX=1 \
+  LLAMA_ARG_HOST=127.0.0.1 LLAMA_ARG_PORT=8080 llama-server "$@"

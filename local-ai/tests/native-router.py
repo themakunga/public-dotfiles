@@ -2,11 +2,14 @@ import json
 import os
 from pathlib import Path
 import subprocess
+import sys
 import tempfile
 import threading
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 calls = []
+qwen27b = '--qwen27b' in sys.argv
+chain = ['flash', 'reasoning', 'b'] if qwen27b else ['flash', 'fast', 'coder', 'reasoning', 'b']
 class Handler(BaseHTTPRequestHandler):
     def log_message(self, *args): pass
     def do_POST(self):
@@ -30,13 +33,16 @@ with tempfile.TemporaryDirectory(prefix='opencode-router-') as tmp:
     policy=json.loads((Path(__file__).resolve().parents[1]/'.config/ai/routing.json').read_text())
     policy['fallback']={'providerID':'cloud-test','id':'b'}
     (root/'config/ai').mkdir();(root/'config/ai/routing.json').write_text(json.dumps(policy))
+    if qwen27b:
+        profile = production.parents[4]/'local-ai-qwen27b/.config'
+        shutil.copytree(profile, root/'config', dirs_exist_ok=True)
     def provider(models):
         return dict(package='@opencode/ai/providers/openai-compatible',settings=dict(baseURL=f'http://127.0.0.1:{server.server_port}/v1',apiKey='fixture'),models={m:dict(name=m,limit=dict(context=32768,output=100)) for m in models})
     conf.joinpath('opencode.json').write_text(json.dumps(dict(model='local/auto',providers={'local':provider(['auto','flash','fast','coder','reasoning']),'cloud-test':provider(['b'])},agents={'title':{'disabled':True}},permissions=[dict(action='*',resource='*',effect='deny')])))
     env=os.environ|{'XDG_CONFIG_HOME':str(root/'config'),'XDG_DATA_HOME':str(root/'data'),'XDG_CACHE_HOME':str(root/'cache'),'XDG_STATE_HOME':str(root/'state')}
     try:
         run=subprocess.run(['opencode','run','--standalone','--archived','--title','Router fixture','--format','json','Answer OK.'],cwd=root,env=env,capture_output=True,text=True,timeout=45)
-        assert run.returncode==0 and calls==['flash','fast','coder','reasoning','b'], (calls,run.stderr[-500:])
+        assert run.returncode==0 and calls==chain, (calls,run.stderr[-500:])
         events=[json.loads(line) for line in run.stdout.splitlines() if line.startswith('{')]
         sessions={event['sessionID'] for event in events if 'sessionID' in event}
         messages={event.get('messageID',event.get('part',{}).get('messageID')) for event in events}
@@ -45,7 +51,7 @@ with tempfile.TemporaryDirectory(prefix='opencode-router-') as tmp:
         assert any(event.get('part',{}).get('text')=='OK' for event in events)
         # A fresh CLI process must return to local models after an automatic cloud fallback.
         resumed=subprocess.run(['opencode','run','--standalone','--archived','--session',next(iter(sessions)),'--format','json','Answer OK again.'],cwd=root,env=env,capture_output=True,text=True,timeout=45)
-        assert resumed.returncode==0 and calls==['flash','fast','coder','reasoning','b']*2, (calls,resumed.stderr[-500:])
-        print('Native OpenCode: four local candidates precede mock fallback; one session/message; local priority survives restart.')
+        assert resumed.returncode==0 and calls==chain*2, (calls,resumed.stderr[-500:])
+        print('Native OpenCode: '+', '.join(chain)+'; one session/message; local priority survives restart.')
     except subprocess.TimeoutExpired as e: print('Timed out; models:',calls, 'stderr:',str(e.stderr)[-4000:]); raise
 server.shutdown()
