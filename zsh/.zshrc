@@ -7,8 +7,8 @@ elif [[ -x "/opt/homebrew/bin/brew" ]]; then
 fi
 
 # ===== CONFIGURACIÓN DE RUTAS RELATIVAS =====
-# Obtenemos el directorio real donde reside este archivo .zshrc
-ZDOTDIR_LOCAL="${0:A:h}"
+# Resolve the sourced file even when $0 is the login shell name.
+ZDOTDIR_LOCAL="${${(%):-%x}:A:h}"
 
 # Registrar el directorio de autocompletados en fpath (DEBE IR ANTES DE COMPINIT/ZINIT)
 if [[ -d "$ZDOTDIR_LOCAL/.zsh/completions" ]]; then
