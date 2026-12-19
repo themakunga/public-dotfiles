@@ -57,7 +57,10 @@ Qwen3 thinking is disabled for fast/flash requests and retained for reasoning.
 OpenCode reads the shared SOUL and OpenCode JOURNAL instructions. It discovers
 portable skills through `~/.agents/skills` and `~/.claude/skills`; Codex-only app
 connectors and plugin tools are not transferred. The GLaDOS plugin maps native
-OpenCode events to the existing shared adapter and preserves its voice gates.
+OpenCode events to the shared Codex adapter for prompt admission, welcome, user
+input, approval, and successful completion. A session gets one welcome when
+created or first run after the plugin loads. Only a failed top-level turn
+triggers a failure alert. Tool errors, retries, and interruptions stay silent.
 
 When the Nix llama router service is enabled, do not also start `ai-server`.
 Standalone heavy commands share `~/.local/state/ai/heavy.lock`; do not delete an
