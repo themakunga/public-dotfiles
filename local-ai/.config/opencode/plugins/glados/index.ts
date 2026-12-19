@@ -6,6 +6,12 @@ import { join } from "node:path"
 
 const AGENT = "opencode"
 const INPUT_TOOLS = /(^|[._])(?:request_user_input|question)(?:_async)?$/
+const SESSION_EVENTS = {
+  "session.created": "SessionStart",
+  "session.execution.started": "SessionStart",
+  "session.execution.succeeded": "Stop",
+  "session.execution.failed": "Failure",
+} as const
 const HOME = homedir()
 const BIN = join(HOME, ".local", "bin", "glados-agent")
 const STATE_DIR = join(HOME, ".local", "state", "opencode")
@@ -100,41 +106,38 @@ export default Plugin.define({
       hookAsync("PermissionRequest", event.sessionID, cwd)
     })
 
-    // Resolve the actual session before speaking: events can arrive from other locations.
-    const sessions = new Map<string, { parentID?: string; directory: string }>()
+    const welcomed = new Set<string>()
     const controller = new AbortController()
     void (async () => {
       try {
         for await (const event of ctx.event.subscribe({
-          types: ["session.created", "session.tool.failed", "session.execution.failed", "session.execution.succeeded"],
+          types: [
+            "session.created",
+            "session.execution.started",
+            "session.execution.succeeded",
+            "session.execution.failed",
+          ],
           signal: controller.signal,
         })) {
           const record = event as unknown as {
             sessionID?: string
-            data?: { sessionID?: string; parentID?: string; location?: { directory?: string } }
+            data?: { sessionID?: string }
           }
           const sessionID = record.sessionID ?? record.data?.sessionID
           if (!sessionID) continue
-          if (event.type === "session.created") {
-            const directory = record.data?.location?.directory
-            if (!directory || directory !== cwd) continue
-            sessions.set(sessionID, { parentID: record.data?.parentID, directory })
-            if (!record.data?.parentID) {
-              hookAsync("SessionStart", sessionID, directory)
-            }
-            continue
-          }
+          const hook = SESSION_EVENTS[event.type]
+          if (!hook || (hook === "SessionStart" && welcomed.has(sessionID))) continue
           void (async () => {
             try {
-              let session = sessions.get(sessionID)
-              if (!session) {
-                const info = await ctx.session.get({ sessionID })
-                if (!info.location?.directory || info.location.directory !== cwd) return
-                session = { parentID: info.parentID, directory: info.location.directory }
-                sessions.set(sessionID, session)
+              // The event stream also carries sessions from other locations.
+              const session = await ctx.session.get({ sessionID })
+              if (session.parentID || session.location?.directory !== cwd) return
+              if (hook === "SessionStart") {
+                // Standalone and resumed sessions may start before the plugin subscribes.
+                if (welcomed.has(sessionID)) return
+                welcomed.add(sessionID)
               }
-              if (session.parentID) return
-              hookAsync(event.type === "session.execution.succeeded" ? "Stop" : "Failure", sessionID, session.directory)
+              hookAsync(hook, sessionID, cwd)
             } catch (error) {
               log(`session event handling failed: ${error instanceof Error ? error.message : String(error)}`)
             }
