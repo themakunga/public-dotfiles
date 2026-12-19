@@ -34,7 +34,7 @@ def link(home, source, target):
     if target.parent.resolve() == source.parent.resolve() and target.name == source.name:
         return
     target.parent.mkdir(parents=True, exist_ok=True)
-    relative = os.path.relpath(source, target.parent)
+    relative = os.path.relpath(source, target.parent.resolve())
     if target.is_symlink() and os.readlink(target) == relative:
         return
     if exists(target):

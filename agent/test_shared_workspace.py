@@ -35,6 +35,19 @@ class WorkspaceTests(unittest.TestCase):
             self.assertEqual(len(list(backups.iterdir())), count)
             self.assertEqual(auth.read_text(), 'untouched private fixture')
 
+    def test_runtime_directory_can_be_a_symlink(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            home = Path(tmp) / 'home'; home.mkdir()
+            source = Path(tmp) / 'shared'; source.mkdir(); (source / 'SKILL.md').write_text('shared')
+            real = home / 'dotfiles/opencode'; real.mkdir(parents=True)
+            config = home / '.config'; config.mkdir()
+            (config / 'opencode').symlink_to(real)
+            workspace.share_skills(home, [source])
+            link = config / 'opencode/skills/shared/SKILL.md'
+            self.assertEqual(link.read_text(), 'shared')
+            workspace.share_skills(home, [source])
+            self.assertEqual(link.read_text(), 'shared')
+
     def test_existing_runtime_alias_does_not_become_a_cycle(self):
         with tempfile.TemporaryDirectory() as tmp:
             home = Path(tmp)
