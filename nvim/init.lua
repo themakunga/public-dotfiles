@@ -32,6 +32,7 @@ local plugins = {
   'toggle-term',
   'trouble',
   'nvim-treesitter',
+  'ipynb',
   'render-markdown',
   'obsidian-nvim',
   'clipboard-image',
