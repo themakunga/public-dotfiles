@@ -105,6 +105,10 @@
       "rev": "a3491e3ddae72013a10dd8bd6bdc8c026222da41",
       "src": "https://github.com/MagicDuck/grug-far.nvim"
     },
+    "ipynb.nvim": {
+      "rev": "298ac5586179280042f3d83aef755d2c014a5ce1",
+      "src": "https://github.com/ajbucci/ipynb.nvim"
+    },
     "jester": {
       "rev": "6679cdc24e4bdb2d61d0e71e3c65011029f166ef",
       "src": "https://github.com/David-Kunz/jester"
