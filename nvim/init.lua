@@ -71,6 +71,42 @@ vim.pack.add({
   { src = 'https://github.com/MunifTanjim/nui.nvim' },
 })
 
+require('nvim-web-devicons').setup({
+  override_by_filename = {
+    ['.commitlintrc.yaml'] = { icon = '󰜘', color = '#2b9689', name = 'CommitlintConfig' },
+    ['.tmux.conf'] = { icon = '', color = '#14ba19', name = 'Tmux' },
+  },
+})
+
+local devicons = require('nvim-web-devicons')
+local icons = { file = {}, extension = {} }
+for category, entries in pairs({ file = devicons.get_icons_by_filename(), extension = devicons.get_icons_by_extension() }) do
+  for name, icon in pairs(entries) do
+    icons[category][name:lower()] = { glyph = icon.icon, hl = 'DevIcon' .. icon.name }
+  end
+end
+for _, name in ipairs({
+  '.markdownlint.json', '.markdownlint.jsonc', '.markdownlint.yaml', '.markdownlint.yml',
+  '.markdownlint-cli2.jsonc', '.markdownlint-cli2.yaml', '.markdownlintignore',
+}) do
+  icons.file[name] = { glyph = '', hl = 'MiniIconsBlue' }
+end
+for _, name in ipairs({ '.yamllint', '.yamllint.yaml', '.yamllint.yml' }) do
+  icons.file[name] = { glyph = '', hl = 'MiniIconsYellow' }
+end
+for _, prefix in ipairs({ '', '.' }) do
+  for _, extension in ipairs({ 'json', 'jsonc', 'yaml', 'yml' }) do
+    icons.file[prefix .. 'cspell.' .. extension] = { glyph = '󰓆', hl = 'MiniIconsGreen' }
+  end
+  icons.file[prefix .. 'cSpell.json'] = { glyph = '󰓆', hl = 'MiniIconsGreen' }
+  for _, extension in ipairs({ 'json', 'jsonc', 'yaml', 'yml', 'js', 'cjs', 'mjs', 'ts', 'cts', 'mts', 'toml' }) do
+    icons.file[prefix .. 'cspell.config.' .. extension] = { glyph = '󰓆', hl = 'MiniIconsGreen' }
+  end
+end
+icons.file['AGENTS.md'] = { glyph = '󰚩', hl = 'MiniIconsCyan' }
+require('mini.icons').setup(icons)
+require('mini.icons').mock_nvim_web_devicons()
+
 for _, plugin in ipairs(plugins) do
   Loader('plugins.' .. plugin)
 end
