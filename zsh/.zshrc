@@ -27,6 +27,9 @@ setopt hist_ignore_all_dups
 setopt hist_save_no_dups
 setopt hist_find_no_dups
 
+# Let Oh My Posh manage the prompt when the AWS plugin loads.
+SHOW_AWS_PROMPT=false
+
 # ===== GESTOR DE PLUGINS (ZINIT) =====
 if [[ -r /etc/zsh/plugins.zsh ]]; then
   # Nix provides the same plugins without downloads during shell startup.
