@@ -12,25 +12,5 @@ return {
     'terraform-policytest',
   },
 
-  root_dir = function(bufnr, on_dir)
-    local root = vim.fs.root(bufnr, {
-      '.git',
-      '.terraform',
-    })
-
-    if not root then
-      return
-    end
-
-    local tofu = vim.fs.find('versions.tofu', {
-      path = root,
-      upward = false,
-    })
-
-    if #tofu > 0 then
-      return
-    end
-
-    on_dir(root)
-  end,
+  root_dir = require('core.terraform')('terraformls'),
 }

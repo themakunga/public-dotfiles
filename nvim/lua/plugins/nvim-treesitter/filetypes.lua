@@ -7,7 +7,8 @@ local function setup()
       modelfile = 'modelfile',
       ini = 'dosini',
       cfg = 'dosini',
-      tofu = 'opentofy',
+      tf = 'terraform', -- Neovim detects empty .tf files as TinyFugue.
+      tofu = 'opentofu',
       mdc = 'markdown',
     },
 
