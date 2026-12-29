@@ -15,9 +15,27 @@ for _, extension in ipairs({ 'json', 'jsonc', 'yaml', 'yml', 'js', 'cjs', 'mjs',
   config_files[#config_files + 1] = '.cspell.config.' .. extension
 end
 
+-- pre-commit installs dictionaries outside the project's Node resolution path.
+local function dictionary_env()
+  local cache = vim.env.PRE_COMMIT_HOME or (vim.env.XDG_CACHE_HOME or vim.fn.expand('~/.cache')) .. '/pre-commit'
+  local pattern = 'repo*/node_env-*/lib/node_modules/@cspell/dict-es-es/cspell-ext.json'
+  local newest, modules = -1, nil
+  for _, file in ipairs(vim.fn.globpath(cache, pattern, false, true)) do
+    local dir = vim.fn.fnamemodify(file, ':h:h:h')
+    local time = vim.fn.getftime(file)
+    if time > newest and vim.fn.filereadable(dir .. '/cspell-cli/package.json') == 1 then
+      newest, modules = time, dir
+    end
+  end
+  if modules then
+    return { NODE_PATH = vim.env.NODE_PATH and vim.env.NODE_PATH .. ':' .. modules or modules }
+  end
+end
+
 ---@type vim.lsp.Config
 return {
   cmd = { 'cspell-language-server', '--stdio' },
+  cmd_env = dictionary_env(),
   before_init = function(_, config)
     config.settings.cSpell.trustedWorkspace = false
     for _, name in ipairs(config_files) do
