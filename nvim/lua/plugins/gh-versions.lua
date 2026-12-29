@@ -20,6 +20,37 @@ local function fields(mapping, bufnr)
   return result
 end
 
+local function argo_specs(buf)
+  if vim.fn.match(vim.api.nvim_buf_get_lines(buf, 0, -1, false), 'argoproj[.]io/') < 0 then
+    return
+  end
+  local parser = vim.treesitter.get_parser(buf, 'yaml', { error = false })
+  local tree = parser and parser:parse()[1]
+  if not tree then
+    return
+  end
+  local specs = {}
+  local roots = vim.treesitter.query.parse('yaml', '(document (block_node (block_mapping) @root))')
+  for _, root in roots:iter_captures(tree:root(), buf) do
+    local doc = fields(root, buf)
+    if
+      doc.apiVersion
+      and doc.kind
+      and doc.spec
+      and scalar(doc.apiVersion, buf):match('^argoproj%.io/')
+      and vim.tbl_contains(
+        { 'Workflow', 'WorkflowTemplate', 'ClusterWorkflowTemplate', 'CronWorkflow' },
+        scalar(doc.kind, buf)
+      )
+    then
+      table.insert(specs, doc.spec)
+    end
+  end
+  if #specs > 0 then
+    return specs
+  end
+end
+
 local function scan_packages(node, bufnr, check)
   local query = vim.treesitter.query.parse(
     'yaml',
@@ -135,7 +166,8 @@ local function update_version(targets, requested)
   end
   if target.constraint then
     version = version:gsub('^v', '')
-    if not require('core.terraform_versions').allowed(version, target.constraint) then
+    local rules = require(target.constraint.host and 'core.package_versions' or 'core.terraform_versions')
+    if not rules.allowed(version, target.constraint) then
       return vim.notify('Invalid version or incompatible upper bound', vim.log.levels.WARN)
     end
   end
@@ -159,7 +191,25 @@ local function scan_buffer(bufnr)
     or file == '.terraform-version'
     or file == '.opentofu-version'
     or file == '.tofu-version'
-  if not terraform and not hooks and not gitlab and not path:match('%.github[/\\]workflows[/\\]') then
+  local argo = file:match('%.ya?ml$') and not hooks and not gitlab and argo_specs(bufnr)
+  local packages = (
+    argo
+    or file == 'Package.swift'
+    or file == 'composer.json'
+    or file:match('^Dockerfile')
+    or file:match('^Containerfile')
+    or file:match('compose.*%.ya?ml$')
+    or file == 'go.mod'
+    or file == 'go.work'
+    or file == 'package.json'
+    or file == 'pyproject.toml'
+    or file:match('^requirements.*%.txt$')
+    or file == '.go-version'
+    or file == '.python-version'
+    or file == '.nvmrc'
+    or file == '.node-version'
+  ) and require('core.package_versions')
+  if not packages and not terraform and not hooks and not gitlab and not path:match('%.github[/\\]workflows[/\\]') then
     return
   end
   vim.diagnostic.reset(ns, bufnr)
@@ -186,77 +236,108 @@ local function scan_buffer(bufnr)
     local target = { line = line, start = start, finish = finish, ref = ref, constraint = constraint }
     targets[row] = targets[row] or {}
     table.insert(targets[row], target)
-    local cmd = version_command(host, slug, hooks or (terraform and not constraint), constraint)
-    if not cmd or vim.fn.executable(cmd[1]) == 0 then
-      return
+    local function active()
+      return vim.api.nvim_buf_is_loaded(bufnr) and scan == vim.b[bufnr].gh_versions_scan
     end
-    vim.system(
-      cmd,
-      { text = true },
-      vim.schedule_wrap(function(res)
-        if res.code ~= 0 or not vim.api.nvim_buf_is_loaded(bufnr) or scan ~= vim.b[bufnr].gh_versions_scan then
+    local function done(res)
+      if res.code ~= 0 or not active() then
+        return
+      end
+      local latest = vim.trim(res.stdout or '')
+      if packages then
+        latest = packages.suggestion(res.stdout, constraint, ref)
+      elseif constraint then
+        latest = require('core.terraform_versions').latest(latest, constraint)
+      elseif host == 'gitlab.com' then
+        local ok, tags = pcall(vim.json.decode, latest)
+        if not ok or type(tags) ~= 'table' or type(tags[1]) ~= 'table' then
           return
         end
-        local latest = vim.trim(res.stdout or '')
-        if constraint then
-          latest = require('core.terraform_versions').latest(latest, constraint)
-        elseif host == 'gitlab.com' then
-          local ok, tags = pcall(vim.json.decode, latest)
-          if not ok or type(tags) ~= 'table' or type(tags[1]) ~= 'table' then
-            return
-          end
-          latest = tags[1].name
-        end
-        if type(latest) ~= 'string' or latest == '' then
+        latest = tags[1].name
+      end
+      if type(latest) ~= 'string' or latest == '' then
+        return
+      end
+      if terraform and not constraint then
+        local tag = latest:match('^v?(%d+%.%d+%.%d+)$')
+        if not tag or vim.version.lt(tag, (ref:gsub('^v', ''))) then
           return
         end
-        if terraform and not constraint then
-          local tag = latest:match('^v?(%d+%.%d+%.%d+)$')
-          if not tag or vim.version.lt(tag, (ref:gsub('^v', ''))) then
-            return
-          end
+      end
+      local major = not terraform and not hooks and not gitlab and ref:match('^v(%d+)$')
+      local tracks = major and major == latest:match('^v(%d+)%.%d+%.%d+$')
+      local suggestion = latest
+      if constraint and not packages then
+        if vim.version.lt(latest, ref) then
+          return
         end
-        local major = not terraform and not hooks and not gitlab and ref:match('^v(%d+)$')
-        local tracks = major and major == latest:match('^v(%d+)%.%d+%.%d+$')
-        local suggestion = latest
-        if constraint then
-          if vim.version.lt(latest, ref) then
-            return
-          end
-          if constraint.op == '~>' and ref:match('^%d+%.%d+$') then
-            -- Keep the minor precision so ~> continues to allow the whole major series.
-            suggestion = latest:match('^%d+%.%d+')
-            tracks = suggestion == ref
-          end
+        if constraint.op == '~>' and ref:match('^%d+%.%d+$') then
+          -- Keep the minor precision so ~> continues to allow the whole major series.
+          suggestion = latest:match('^%d+%.%d+')
+          tracks = suggestion == ref
         end
-        local current = tracks or latest == ref
-        if not current then
-          target.latest = suggestion
-        end
-        local diagnostic = {
-          lnum = row,
-          col = 0,
-          severity = current and vim.diagnostic.severity.INFO or vim.diagnostic.severity.WARN,
-          source = 'gh-versions',
-          message = tracks and constraint and ('✓ %s@%s tracks %s'):format(slug, ref, latest)
-            or tracks and ('✓ %s@%s tracks the latest major'):format(slug, ref)
-            or current and ('✓ %s@%s is latest'):format(slug, ref)
-            or ('⬆ %s: %s → %s'):format(slug, ref, suggestion),
-        }
-        -- Neovim displays only the last virtual text message on each line.
-        local previous = by_row[row]
-        if previous then
-          previous.message = previous.message .. '  ' .. diagnostic.message
-          previous.severity = math.min(previous.severity, diagnostic.severity)
-        else
-          by_row[row] = diagnostic
-          table.insert(diags, diagnostic)
-        end
-        vim.diagnostic.set(ns, bufnr, diags)
-      end)
-    )
+      end
+      local current = tracks or latest == ref
+      if not current then
+        target.latest = suggestion
+      end
+      local diagnostic = {
+        lnum = row,
+        col = 0,
+        severity = current and vim.diagnostic.severity.INFO or vim.diagnostic.severity.WARN,
+        source = 'gh-versions',
+        message = tracks and constraint and ('✓ %s@%s tracks %s'):format(slug, ref, latest)
+          or tracks and ('✓ %s@%s tracks the latest major'):format(slug, ref)
+          or current and ('✓ %s@%s is latest'):format(slug, ref)
+          or ('⬆ %s: %s → %s'):format(slug, ref, suggestion),
+      }
+      -- Neovim displays only the last virtual text message on each line.
+      local previous = by_row[row]
+      if previous then
+        previous.message = previous.message .. '  ' .. diagnostic.message
+        previous.severity = math.min(previous.severity, diagnostic.severity)
+      else
+        by_row[row] = diagnostic
+        table.insert(diags, diagnostic)
+      end
+      vim.diagnostic.set(ns, bufnr, diags)
+    end
+    if packages then
+      return packages.fetch(constraint, slug, vim.fs.dirname(path), active, done)
+    end
+    local cmd = version_command(host, slug, hooks or (terraform and not constraint), constraint)
+    if cmd and vim.fn.executable(cmd[1]) == 1 then
+      vim.system(cmd, { text = true }, vim.schedule_wrap(done))
+    end
   end
 
+  if argo then
+    local query = vim.treesitter.query.parse(
+      'yaml',
+      [[
+      ([
+        (block_mapping_pair key: (flow_node) @_key value: (flow_node) @image)
+        (flow_pair key: (flow_node) @_key value: (flow_node) @image)
+      ] (#eq? @_key "image"))
+    ]]
+    )
+    for _, spec in ipairs(argo) do
+      for id, node in query:iter_captures(spec, bufnr) do
+        if query.captures[id] == 'image' then
+          local row, col = node:start()
+          local image = scalar(node, bufnr)
+          if vim.treesitter.get_node_text(node, bufnr) ~= image then
+            col = col + 1
+          end
+          packages.image(image, row, col, check)
+        end
+      end
+    end
+    return
+  end
+  if packages then
+    return packages.scan(bufnr, file, check)
+  end
   if terraform then
     return require('core.terraform_versions').scan(bufnr, check)
   end
@@ -299,7 +380,28 @@ M.plugin = function()
   vim.api.nvim_create_augroup('gh-action-versions', { clear = true })
   vim.api.nvim_create_autocmd({ 'BufReadPost', 'BufWritePost' }, {
     group = 'gh-action-versions',
-    pattern = { '*.yml', '*.yaml', '*.tf', '*.tofu', '.terraform-version', '.opentofu-version', '.tofu-version' },
+    pattern = {
+      'Package.swift',
+      'composer.json',
+      'Dockerfile*',
+      'Containerfile*',
+      'go.mod',
+      'go.work',
+      'package.json',
+      'pyproject.toml',
+      'requirements*.txt',
+      '.go-version',
+      '.python-version',
+      '.node-version',
+      '.nvmrc',
+      '*.yml',
+      '*.yaml',
+      '*.tf',
+      '*.tofu',
+      '.terraform-version',
+      '.opentofu-version',
+      '.tofu-version',
+    },
     callback = function(args)
       scan_buffer(args.buf)
     end,
