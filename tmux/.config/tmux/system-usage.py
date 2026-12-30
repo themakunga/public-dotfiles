@@ -1,7 +1,9 @@
 """Sample native system counters for the left tmux status pill."""
 
+from contextlib import suppress
 from pathlib import Path
 import re
+import shutil
 import subprocess
 import sys
 import time
@@ -27,6 +29,23 @@ def battery():
         charging = path.with_name("status").read_text().strip() == "Charging"
     icon = "󰂄" if charging else "󰁺󰁻󰁼󰁽󰁾󰁿󰂀󰂁󰂂󰁹"[min(percent // 10, 9)]
     return f"{icon} {percent}%"
+
+
+def gpu():
+    readings = []
+    if sys.platform == "darwin":
+        with suppress(OSError, subprocess.SubprocessError):
+            stats = output("ioreg", "-r", "-c", "IOAccelerator", "-d", "1", "-l")
+            readings = re.findall(r'"Device Utilization %"\s*=\s*(\d+)', stats)
+    else:
+        for path in Path("/sys/class/drm").glob("card[0-9]*/device/gpu_busy_percent"):
+            with suppress(OSError):
+                readings.append(path.read_text().strip())
+        if shutil.which("nvidia-smi"):
+            with suppress(OSError, subprocess.SubprocessError):
+                readings.extend(output("nvidia-smi", "--query-gpu=utilization.gpu", "--format=csv,noheader,nounits").split())
+    usage = max((int(v) for v in readings if v.isdecimal() and int(v) <= 100), default=0)
+    return f"󰢮 {usage}%" if usage else ""
 
 
 def mac_network():
@@ -91,11 +110,26 @@ def rate(value):
         value /= 1024
 
 
-def render(charge, cpu, memory, down, up, iops):
-    parts = [charge, f"󰻠 {cpu:.0f}%", f"󰍛 {memory:.0f}%", f"󰇚 {rate(down)} 󰕒 {rate(up)}", f"󰋊 {iops:.0f} IOPS"]
-    return "  ".join(filter(None, parts))
+def render(charge, cpu, memory, down, up, iops, graphics="", width=None):
+    parts = [
+        charge, f"󰻠 {cpu:.0f}%", f"󰍛 {memory:.0f}%", graphics,
+        f"󰇚 {rate(down)}", f"󰕒 {rate(up)}", f"󰋊 {iops:.0f} IOPS",
+    ]
+    text = " ".join(filter(None, parts))
+    if width is None:
+        return text
+    if len(text) <= width:
+        return text.center(width)
+    compact = [part.removesuffix(" IOPS").removesuffix("/s").replace(" ", "") for part in parts]
+    # Keep both network rates together and prioritize CPU, memory and GPU on narrow clients.
+    for fields in (compact, compact[:-1], compact[:4], compact[1:4], compact[1:3], compact[1:2]):
+        text = " ".join(filter(None, fields))
+        if len(text) <= width:
+            return text.center(width)
+    return " " * width
 
 
 if __name__ == "__main__":
     sample = mac_sample if sys.platform == "darwin" else linux_sample
-    print(render(battery(), *sample()))
+    width = int(sys.argv[1]) if len(sys.argv) > 1 else None
+    print(render(battery(), *sample(), graphics=gpu(), width=width))

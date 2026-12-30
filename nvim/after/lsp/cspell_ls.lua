@@ -48,14 +48,12 @@ return {
       end
     end
   end,
-  on_init = function(client)
-    client:notify('_notifyConfigChange', { { client.config.settings.cSpell.trustedWorkspace == true } })
-  end,
+  on_init = require('core.cspell').refresh,
+  on_attach = require('core.cspell').attach,
   settings = {
     cSpell = {
       checkOnlyEnabledFileTypes = false,
       spellCheckOnlyWorkspaceFiles = true,
-      -- shortcut: edit dictionaries in the project config; add client commands when needed.
       hideAddToDictionaryCodeActions = true,
     },
   },

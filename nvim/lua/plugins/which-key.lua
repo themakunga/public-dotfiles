@@ -58,7 +58,7 @@ M.plugin = function()
 
       -- Code / LSP
       { '<leader>c', group = 'Code', mode = { 'n', 'x' }, icon = { icon = '', color = 'green' } },
-      { '<leader>cs', group = 'Symbols' },
+      { '<leader>cs', group = 'CSpell' },
       { '<leader>cl', group = 'LSP' },
       { '<leader>cL', desc = 'Log variable', icon = { icon = '', color = 'yellow' } },
 

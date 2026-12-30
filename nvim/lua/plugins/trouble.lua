@@ -10,7 +10,7 @@ M.plugin = function()
   end
 
   require('trouble').setup({
-    keys = {
+    keys = vim.tbl_extend('error', require('core.cspell').trouble_keys(), {
       ['<leader>ca'] = {
         desc = 'Code Action',
         action = function(view, ctx)
@@ -22,7 +22,7 @@ M.plugin = function()
           view.win:focus()
         end,
       },
-    },
+    }),
   })
   KM.bulk_map({
     {
