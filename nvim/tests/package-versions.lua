@@ -13,7 +13,11 @@ vim.system = function(cmd, _, callback)
     data = 'v1.8.2'
   elseif cmd[1] == 'curl' then
     local url = cmd[#cmd]
-    if url:find('hub.docker', 1, true) then
+    if url:find('ghcr.io/token', 1, true) then
+      data = '{"token":"test"}'
+    elseif url == 'https://ghcr.io/v2/terraform-linters/tflint/tags/list' then
+      data = '{"tags":["latest","v0.62.0","v0.63.0-rc1","1.0.0","v0.61.0"]}'
+    elseif url:find('hub.docker', 1, true) then
       data = '{"results":[{"name":"26-alpine"},{"name":"28-slim"},{"name":"27.1-alpine"},{"name":"latest"}]}'
     elseif url:find('packagist') then
       data = '{"packages":{"monolog/monolog":[{"version":"3.14.0"},{"version":"4.0.0-RC1"}]}}'
@@ -46,6 +50,37 @@ local function update(row, expected, col)
   assert(vim.api.nvim_get_current_line() == expected, vim.api.nvim_get_current_line())
   vim.wait(10)
 end
+vim.fn.mkdir(dir .. '/.pipelines')
+open('.pipelines/verify.yml', {
+  'tflint:',
+  '  image:',
+  '    name: "ghcr.io/terraform-linters/tflint:v0.61.0" # keep',
+  '    entrypoint: [\'\']',
+  'test:',
+  '  image: node:22-alpine',
+  'bad:',
+  '  image: {name: node:latest}',
+  'implicit:',
+  '  image: alpine',
+  'dynamic:',
+  '  image: $CI_IMAGE',
+  'pinned:',
+  '  image: example.org/app@sha256:abc',
+}, 4)
+assert(#vim.diagnostic.get(0, { severity = vim.diagnostic.severity.ERROR }) == 2)
+update(3, '    name: "ghcr.io/terraform-linters/tflint:v0.62.0" # keep')
+vim.cmd('UpdateVersion latest')
+assert(vim.api.nvim_get_current_line():find('v0.62.0', 1, true))
+update(6, '  image: node:26-alpine')
+local saved, err = pcall(vim.cmd.write)
+assert(not saved and err:find('Line 8: Image tag latest', 1, true), tostring(err))
+assert(vim.fn.readfile(dir .. '/.pipelines/verify.yml')[6] == '  image: node:22-alpine')
+vim.api.nvim_buf_set_lines(0, 7, 8, false, { '  image: node:26' })
+saved, err = pcall(vim.cmd.write)
+assert(not saved and err:find('Line 10: Image tag latest', 1, true), tostring(err))
+vim.api.nvim_buf_set_lines(0, 9, 10, false, { '  image: alpine:3' })
+vim.cmd('silent write')
+assert(not vim.bo.modified)
 open('go.mod', {
   'module example.com/demo',
   'go 1.25',

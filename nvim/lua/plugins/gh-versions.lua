@@ -10,7 +10,7 @@ end
 local function fields(mapping, bufnr)
   local result = {}
   for pair in mapping:iter_children() do
-    if pair:type() == 'block_mapping_pair' then
+    if pair:type() == 'block_mapping_pair' or pair:type() == 'flow_pair' then
       local key, value = pair:field('key')[1], pair:field('value')[1]
       if key and value then
         result[scalar(key, bufnr)] = value
@@ -73,7 +73,51 @@ local function scan_packages(node, bufnr, check)
   end
 end
 
-local function scan_yaml(bufnr, hooks, check)
+local function gitlab_path(path)
+  return vim.fs.basename(path):match('^%.gitlab%-ci%.ya?ml$')
+    or path:match('/%.gitlab/ci/')
+    or path:match('/%.pipelines/.*%.ya?ml$')
+end
+
+local latest_error = 'Image tag latest is forbidden. Specify a version or digest.'
+
+local function uses_latest(image)
+  if image:match(':latest$') or image:match(':latest@') then
+    return true
+  end
+  -- An untagged literal defaults to latest. Variables may supply their own tag.
+  return image:match('^[%w_./:-]+$') and not image:match(':[^/]+$')
+end
+
+local function scan_images(root, bufnr, gitlab, on_image)
+  local images = vim.treesitter.query.parse(
+    'yaml',
+    [[
+      ([
+        (block_mapping_pair key: (flow_node) @_key value: (_) @value)
+        (flow_pair key: (flow_node) @_key value: (_) @value)
+      ] (#any-of? @_key "image" "\"image\"" "'image'"))
+    ]]
+  )
+  for id, node in images:iter_captures(root, bufnr) do
+    if images.captures[id] == 'value' then
+      local mapping = node:named_child(0)
+      if gitlab and mapping and (mapping:type() == 'block_mapping' or mapping:type() == 'flow_mapping') then
+        node = fields(mapping, bufnr).name
+      end
+      if node and node:type() == 'flow_node' then
+        local row, col = node:start()
+        local image = scalar(node, bufnr)
+        if vim.treesitter.get_node_text(node, bufnr) ~= image then
+          col = col + 1
+        end
+        on_image(image, row, col)
+      end
+    end
+  end
+end
+
+local function scan_yaml(bufnr, hooks, check, on_image)
   local parser = vim.treesitter.get_parser(bufnr, 'yaml', { error = false })
   if not parser then
     return
@@ -81,6 +125,12 @@ local function scan_yaml(bufnr, hooks, check)
   local tree = parser:parse()[1]
   if not tree then
     return
+  end
+  if not hooks then
+    scan_images(tree:root(), bufnr, true, on_image)
+    if not check then
+      return
+    end
   end
   local query = vim.treesitter.query.parse(
     'yaml',
@@ -184,7 +234,7 @@ end
 local function scan_buffer(bufnr)
   local path = vim.api.nvim_buf_get_name(bufnr)
   local hooks = vim.fs.basename(path):match('^%.pre%-commit%-config%.ya?ml$')
-  local gitlab = vim.fs.basename(path):match('^%.gitlab%-ci%.ya?ml$') or path:match('/%.gitlab/ci/')
+  local gitlab = gitlab_path(path)
   local file = vim.fs.basename(path)
   local terraform = file:match('%.tf$')
     or file:match('%.tofu$')
@@ -226,6 +276,7 @@ local function scan_buffer(bufnr)
   vim.keymap.set('n', '<leader>U', '<Cmd>UpdateVersion<CR>', { buffer = bufnr, desc = desc })
 
   local function check(host, slug, ref, row, start, finish, constraint)
+    local registry = constraint and constraint.host and require('core.package_versions')
     if ref == '' or ref:find('$', 1, true) then
       return
     end
@@ -244,8 +295,8 @@ local function scan_buffer(bufnr)
         return
       end
       local latest = vim.trim(res.stdout or '')
-      if packages then
-        latest = packages.suggestion(res.stdout, constraint, ref)
+      if registry then
+        latest = registry.suggestion(res.stdout, constraint, ref)
       elseif constraint then
         latest = require('core.terraform_versions').latest(latest, constraint)
       elseif host == 'gitlab.com' then
@@ -267,7 +318,7 @@ local function scan_buffer(bufnr)
       local major = not terraform and not hooks and not gitlab and ref:match('^v(%d+)$')
       local tracks = major and major == latest:match('^v(%d+)%.%d+%.%d+$')
       local suggestion = latest
-      if constraint and not packages then
+      if constraint and not registry then
         if vim.version.lt(latest, ref) then
           return
         end
@@ -302,8 +353,8 @@ local function scan_buffer(bufnr)
       end
       vim.diagnostic.set(ns, bufnr, diags)
     end
-    if packages then
-      return packages.fetch(constraint, slug, vim.fs.dirname(path), active, done)
+    if registry then
+      return registry.fetch(constraint, slug, vim.fs.dirname(path), active, done)
     end
     local cmd = version_command(host, slug, hooks or (terraform and not constraint), constraint)
     if cmd and vim.fn.executable(cmd[1]) == 1 then
@@ -312,30 +363,14 @@ local function scan_buffer(bufnr)
   end
 
   if argo then
-    local query = vim.treesitter.query.parse(
-      'yaml',
-      [[
-      ([
-        (block_mapping_pair key: (flow_node) @_key value: (flow_node) @image)
-        (flow_pair key: (flow_node) @_key value: (flow_node) @image)
-      ] (#eq? @_key "image"))
-    ]]
-    )
     for _, spec in ipairs(argo) do
-      for id, node in query:iter_captures(spec, bufnr) do
-        if query.captures[id] == 'image' then
-          local row, col = node:start()
-          local image = scalar(node, bufnr)
-          if vim.treesitter.get_node_text(node, bufnr) ~= image then
-            col = col + 1
-          end
-          packages.image(image, row, col, check)
-        end
-      end
+      scan_images(spec, bufnr, false, function(image, row, col)
+        packages.image(image, row, col, check)
+      end)
     end
     return
   end
-  if packages then
+  if packages and not gitlab then
     return packages.scan(bufnr, file, check)
   end
   if terraform then
@@ -350,6 +385,19 @@ local function scan_buffer(bufnr)
       end
       local finish = start + #text - (text:match([=[["']$]=]) and 1 or 0)
       check(host, slug, ref, row, start, finish)
+    end, function(image, row, col)
+      if uses_latest(image) then
+        table.insert(diags, {
+          lnum = row,
+          col = col,
+          severity = vim.diagnostic.severity.ERROR,
+          source = 'gh-versions',
+          message = latest_error,
+        })
+        vim.diagnostic.set(ns, bufnr, diags)
+        return
+      end
+      require('core.package_versions').image(image, row, col, check)
     end)
   end
   for i, line in ipairs(vim.api.nvim_buf_get_lines(bufnr, 0, -1, false)) do
@@ -378,6 +426,19 @@ M.plugin = function()
   }, ns)
 
   vim.api.nvim_create_augroup('gh-action-versions', { clear = true })
+  vim.api.nvim_create_autocmd('BufWritePre', {
+    group = 'gh-action-versions',
+    pattern = { '*.yml', '*.yaml' },
+    callback = function(args)
+      if gitlab_path(args.file) then
+        scan_yaml(args.buf, false, nil, function(image, row)
+          if uses_latest(image) then
+            error(('Line %d: %s'):format(row + 1, latest_error), 0)
+          end
+        end)
+      end
+    end,
+  })
   vim.api.nvim_create_autocmd({ 'BufReadPost', 'BufWritePost' }, {
     group = 'gh-action-versions',
     pattern = {

@@ -36,6 +36,8 @@ local function command(spec, name)
   end
   if host == 'docker' then
     url = 'https://hub.docker.com/v2/repositories/' .. name .. '/tags?page_size=100&name=' .. spec.suffix
+  elseif host == 'ghcr' then
+    url = 'https://ghcr.io/token?service=ghcr.io&scope=repository:' .. name .. ':pull'
   end
   return { 'curl', '-qfsSL', '--max-time', '12', url }
 end
@@ -63,14 +65,18 @@ local function latest(raw, spec, name)
     if not ok or type(data) ~= 'table' then
       return
     end
-    if spec.host == 'docker' then
-      if type(data.results) ~= 'table' then
+    if spec.host == 'docker' or spec.host == 'ghcr' then
+      local tags = spec.host == 'ghcr' and data.tags or data.results
+      if type(tags) ~= 'table' then
         return
       end
-      for _, tag in ipairs(data.results) do
-        local version = tag.name and tag.name:match('^([%d.]+)')
-        if version and version:gsub('%d+', 'N') .. tag.name:sub(#version + 1) == spec.shape then
-          consider(version)
+      for _, tag in ipairs(tags) do
+        local label = type(tag) == 'table' and tag.name or tag
+        if type(label) == 'string' then
+          local prefix, version, suffix = label:match('^(v?)([%d.]+)(.*)$')
+          if version and prefix .. version:gsub('%d+', 'N') .. suffix == spec.shape then
+            consider(version)
+          end
         end
       end
     elseif spec.host == 'composer' then
@@ -167,7 +173,17 @@ function M.fetch(spec, name, dir, active, done)
     end
     done(res)
   end
-  table.insert(queue, { cmd = cmd, opts = opts, active = active, done = complete })
+  local function list_tags(res)
+    local ok, data = pcall(vim.json.decode, res.stdout or '')
+    if res.code ~= 0 or not ok or type(data) ~= 'table' or type(data.token) ~= 'string' or data.token:find('[%c]') then
+      return
+    end
+    opts.stdin = 'Authorization: Bearer ' .. data.token .. '\n'
+    local list = { 'curl', '-qfsS', '--max-time', '12', '-H', '@-', 'https://ghcr.io/v2/' .. name .. '/tags/list' }
+    table.insert(queue, { cmd = list, opts = opts, active = active, done = complete })
+    pump()
+  end
+  table.insert(queue, { cmd = cmd, opts = opts, active = active, done = spec.host == 'ghcr' and list_tags or complete })
   pump()
 end
 
@@ -200,15 +216,16 @@ local function swift(buf, add)
 end
 
 function M.image(image, row, col, check)
-  local name, pos, ref, suffix = image:match('^([%w_./-]+):()([%d.]+)([%w_.-]*)$')
+  local name, prefix, pos, ref, suffix = image:match('^([%w_./-]+):(v?)()([%d.]+)([%w_.-]*)$')
   if name and numeric(ref) and (suffix == '' or suffix:match('^%-')) then
-    name = name:gsub('^docker%.io/', '')
+    local host = name:match('^ghcr%.io/') and 'ghcr' or 'docker'
+    name = name:gsub('^docker%.io/', ''):gsub('^ghcr%.io/', '')
     if not name:find('/') then
       name = 'library/' .. name
     end
     if name:match('^[%w_-]+/[%w_][%w_.-]*$') then
-      local shape = ref:gsub('%d+', 'N') .. suffix
-      check('docker', name, ref, row, col, col + pos - 1 + #ref, { host = 'docker', shape = shape, suffix = suffix })
+      local shape = prefix .. ref:gsub('%d+', 'N') .. suffix
+      check(host, name, ref, row, col, col + pos - 1 + #ref, { host = host, shape = shape, suffix = suffix })
     end
   end
 end

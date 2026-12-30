@@ -148,6 +148,26 @@ assert(warning:find('Dependency changed', 1, true))
 update(4, '  - component: gitlab.com/example/group/checker/test@v7.0.1', 'v8#comment')
 assert(warning == 'Invalid version')
 vim.notify = notify
+vim.fn.mkdir(root .. '/.git', 'p')
+vim.fn.mkdir(root .. '/.pipelines/jobs', 'p')
+local gitlab = dofile('lsp/gitlab_ci.lua')
+for _, name in ipairs({ '.pipelines/build.yml', '.pipelines/jobs/test.yaml', 'other.yaml' }) do
+  local pipeline = root .. '/' .. name
+  vim.fn.writefile(vim.fn.readfile(ci), pipeline)
+  vim.cmd.edit(pipeline)
+  local detected
+  gitlab.root_dir(0, function(dir)
+    detected = dir
+  end)
+  local expected = name ~= 'other.yaml'
+  assert(detected == (expected and vim.uv.fs_realpath(root) or nil), name)
+  assert(
+    vim.wait(1000, function()
+      return #vim.diagnostic.get(0) == (expected and 2 or 0)
+    end),
+    name
+  )
+end
 vim.cmd.enew()
 assert(vim.fn.exists(':UpdateVersion') == 0)
 assert(vim.fn.maparg('<leader>U', 'n') == '')
