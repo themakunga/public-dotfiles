@@ -9,14 +9,13 @@ render = metrics["render"]
 assert render("", 20, 65, 1024, 2097152, 40) == "󰻠 20% 󰍛 65% 󰇚 1.0K/s 󰕒 2.0M/s 󰋊 40 IOPS"
 assert metrics["rate"](-1) == "0B/s"
 
-for columns in (60, 80, 120, 195, 255):
-    width = columns // 3 - 2
+for width in (18, 24, 38, 58):
     for graphics in ("", "󰢮 25%"):
         text = render("󰂁 79%", 33, 81, 21504, 5500000, 1538, graphics, width)
-        assert len(text) + 2 == columns // 3
+        assert len(text) == width
         assert "󰻠" in text and "󰍛" in text and ("󰢮" in text) == bool(graphics)
         assert ("󰇚" in text) == ("󰕒" in text)
-        if columns >= 120:
+        if width >= 38:
             assert "󰋊" in text
 
 gpu = metrics["gpu"]
