@@ -1,5 +1,10 @@
 local M = {}
 
+function M.tabline()
+  -- Paint the slant indicator's blank cell with the buffer background, not the transparent cap.
+  return (nvim_bufferline():gsub(' (%%#BufferLine%w+#)', '%1 '))
+end
+
 M.plugin = function()
   vim.pack.add({
     { src = 'https://github.com/akinsho/bufferline.nvim' },
@@ -39,7 +44,7 @@ M.plugin = function()
       middle_mouse_command = nil,
       indicator = { style = 'none' },
       separator_style = 'slant',
-      buffer_close_icon = '',
+      buffer_close_icon = '×',
       modified_icon = '●',
       close_icon = '',
       left_trunc_marker = '',
@@ -56,6 +61,7 @@ M.plugin = function()
   }
 
   require('bufferline').setup(opts)
+  vim.o.tabline = [[%!v:lua.require'plugins.bufferline'.tabline()]]
 
   CMD.aucmd('bufferline-conf', {
     event = { 'BufAdd', 'BufDelete' },

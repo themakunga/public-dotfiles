@@ -82,7 +82,14 @@ vim.cmd.wincmd('l')
 check_separators()
 
 local tabline = vim.o.tabline
-local rendered = vim.api.nvim_eval_statusline(tabline, { use_tabline = true, maxwidth = 100 }).str
+local line = vim.api.nvim_eval_statusline(tabline, { use_tabline = true, maxwidth = 100, highlights = true })
+local rendered = line.str
+assert(select(2, rendered:gsub('×', '')) == 3, 'Each tab must have a supported close glyph')
+for i, hl in ipairs(line.highlights) do
+  if rendered:sub(hl.start + 1, hl.start + #'') == '' then
+    assert(line.highlights[i + 1].start == hl.start + #'', 'The left cap must not include transparent padding')
+  end
+end
 for _, name in ipairs({ 'rounded-first', 'rounded-second', 'rounded-third' }) do
   assert(rendered:find(name, 1, true), 'Every buffer must remain visible')
 end
