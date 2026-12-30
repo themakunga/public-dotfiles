@@ -1,4 +1,5 @@
--- Run from nvim/: nvim --headless -u NONE -i NONE -l tests/cspell-keys.lua
+-- Run from nvim/ with the CSpell pre-commit hook cached:
+-- nvim --headless -u NONE -i NONE -l tests/cspell-keys.lua
 vim.opt.runtimepath:prepend(vim.fn.getcwd())
 vim.cmd.packadd('trouble.nvim')
 vim.g.mapleader = ' '
@@ -14,7 +15,11 @@ assert(vim.fn.stdpath('data') == root .. '/nvim')
 local function open(project)
   local dir = root .. '/' .. project
   vim.fn.mkdir(dir, 'p')
-  vim.fn.writefile({ '{"language":"en"}' }, dir .. '/cspell.json')
+  if project == 'other' then
+    vim.fn.writefile({ '# Keep this comment', 'language: en', 'words:', '  - example' }, dir .. '/.cspell.yaml')
+  else
+    vim.fn.writefile({ '{"language":"en"}' }, dir .. '/cspell.json')
+  end
   vim.fn.writefile({ 'helllo', 'wrod', 'recieve', 'speling', 'mispelled' }, dir .. '/note.md')
   vim.cmd.edit(dir .. '/note.md')
   vim.bo.filetype = 'markdown'
@@ -54,6 +59,26 @@ vim.api.nvim_buf_call(other, function()
   press('caA')
 end)
 count(other, 4)
+local yaml = root .. '/other/.cspell.yaml'
+local config_buf = vim.fn.bufadd(yaml)
+vim.fn.bufload(config_buf)
+vim.api.nvim_buf_set_lines(config_buf, -1, -1, false, { '# Pending edit' })
+local function add_in_other()
+  vim.api.nvim_buf_call(other, function()
+    vim.api.nvim_win_set_cursor(0, { 3, 1 })
+    press('csa')
+  end)
+end
+add_in_other()
+assert(vim.bo[config_buf].modified and #vim.fn.readfile(yaml) == 4)
+vim.api.nvim_buf_call(config_buf, function()
+  vim.cmd('silent write')
+end)
+add_in_other()
+count(other, 3)
+local saved = vim.fn.readfile(yaml)
+assert(vim.list_contains(saved, '  - recieve') and vim.list_contains(saved, '  - example'))
+assert(vim.list_contains(saved, '# Keep this comment') and vim.list_contains(saved, '# Pending edit'))
 local view =
   require('trouble').open({ mode = 'diagnostics', focus = true, auto_preview = false, filter = { buf = source } })
 local function select_first(n, word)
@@ -85,14 +110,17 @@ count(source, 2)
 assert(vim.api.nvim_buf_get_lines(source, 0, 1, false)[1] == 'HELLO')
 assert(vim.api.nvim_get_current_buf() == panel)
 select_first(2, 'speling')
-press('caA')
+press('csa')
 count(source, 1)
 count(other, 3)
+local project = vim.json.decode(table.concat(vim.fn.readfile(root .. '/source/cspell.json'), '\n'))
+assert(vim.deep_equal(project.words, { 'speling' }) and project.language == 'en')
+assert(vim.deep_equal(saved, vim.fn.readfile(yaml)))
 select_first(1, 'mispelled')
 press('csO')
 count(source, 0)
 count(other, 2)
-assert(vim.deep_equal(vim.fn.readfile(root .. '/nvim/cspell/words.txt'), { 'wrod', 'speling' }))
+assert(vim.deep_equal(vim.fn.readfile(root .. '/nvim/cspell/words.txt'), { 'wrod' }))
 assert(vim.fn.readfile(root .. '/nvim/cspell/ignore.txt')[1] == 'mispelled')
 assert(vim.api.nvim_get_current_buf() == panel)
 for _, client in ipairs(vim.lsp.get_clients()) do

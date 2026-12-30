@@ -1,17 +1,18 @@
 local M = {}
 
 local descriptions = {
-  a = 'Add to global dictionary',
+  a = 'Add to project dictionary',
+  A = 'Add to global dictionary',
   f = 'Choose correction',
   F = 'Apply first correction',
   o = 'Ignore in this project',
   O = 'Ignore in all projects',
 }
 
-local mappings = { csa = 'a', caA = 'a', csf = 'f', csF = 'F', cso = 'o', csO = 'O' }
+local mappings = { csa = 'a', caA = 'A', csf = 'f', csF = 'F', cso = 'o', csO = 'O' }
 
 local function path(key, client)
-  local name = key == 'o' and vim.fn.sha256(client.root_dir) or (key == 'a' and 'words' or 'ignore')
+  local name = key == 'o' and vim.fn.sha256(client.root_dir) or (key == 'A' and 'words' or 'ignore')
   return vim.fn.stdpath('data') .. '/cspell/' .. name .. '.txt'
 end
 
@@ -21,12 +22,65 @@ function M.refresh(client)
     return vim.fn.filereadable(file) == 1 and vim.fn.readfile(file) or {}
   end
   local settings = client.settings.cSpell
-  settings.words = read('a')
+  settings.words = read('A')
   settings.ignoreWords = vim.list_extend(read('O'), read('o'))
   client:notify('_notifyConfigChange', { { settings.trustedWorkspace == true } })
 end
 
+local function add_project_word(client, word)
+  local file = client.root_dir .. '/' .. client.config.cspell_file
+  local stat = vim.uv.fs_lstat(file)
+  if not stat or stat.type ~= 'file' or file:match('%.[cm]?[jt]s$') then
+    return vim.notify('CSpell needs a regular, non-executable configuration file', vim.log.levels.WARN)
+  end
+  local cache = vim.env.PRE_COMMIT_HOME or (vim.env.XDG_CACHE_HOME or vim.fn.expand('~/.cache')) .. '/pre-commit'
+  local pattern = 'repo*/node_env-*/lib/node_modules/cspell*/node_modules/cspell-config-lib/dist/index.js'
+  local libraries = vim.fn.globpath(cache, pattern, false, true)
+  table.sort(libraries, function(a, b)
+    return vim.fn.getftime(a) > vim.fn.getftime(b)
+  end)
+  if not libraries[1] or vim.fn.executable('node') == 0 then
+    return vim.notify('Adding project words requires Node and the cached CSpell pre-commit hook', vim.log.levels.ERROR)
+  end
+  local buf = vim.fn.bufadd(file)
+  vim.fn.bufload(buf)
+  if vim.bo[buf].modified or vim.bo[buf].readonly then
+    return vim.notify('CSpell configuration has unsaved changes or is read-only', vim.log.levels.WARN)
+  end
+  local script = [[
+    import { readFileSync } from 'node:fs'
+    const [lib, uri, word] = process.argv.slice(1)
+    const writer = (await import(lib)).createReaderWriter([], [], {
+      readFile: async url => ({ url, content: readFileSync(0, 'utf8') }),
+      writeFile: async file => { process.stdout.write(file.content); return file }
+    })
+    const config = await writer.readConfig(new URL(uri))
+    if (!config.settings.words?.includes(word)) await writer.writeConfig(config.addWords([word]))
+  ]]
+  local cmd =
+    { 'node', '--input-type=module', '-e', script, vim.uri_from_fname(libraries[1]), vim.uri_from_fname(file), word }
+  local original = table.concat(vim.api.nvim_buf_get_lines(buf, 0, -1, false), '\n')
+  local result = vim.system(cmd, { text = true, stdin = original }):wait(5000)
+  if result.code ~= 0 then
+    return vim.notify('Could not update CSpell words in ' .. file, vim.log.levels.ERROR)
+  end
+  if result.stdout ~= '' then
+    if vim.bo[buf].modified or original ~= table.concat(vim.fn.readfile(file), '\n') then
+      return vim.notify('CSpell configuration changed on disk. Reload it first.', vim.log.levels.WARN)
+    end
+    local lines = vim.split(result.stdout:gsub('\n$', ''), '\n', { plain = true })
+    vim.api.nvim_buf_set_lines(buf, 0, -1, false, lines)
+    vim.api.nvim_buf_call(buf, function()
+      vim.cmd('silent write')
+    end)
+  end
+  M.refresh(client)
+end
+
 local function remember(client, key, word)
+  if key == 'a' then
+    return add_project_word(client, word)
+  end
   local file = path(key, client)
   if vim.fn.filereadable(file) == 0 or not vim.list_contains(vim.fn.readfile(file), word) then
     if vim.fn.writefile({ word }, file, 'ap') ~= 0 then

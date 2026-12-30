@@ -38,8 +38,10 @@ return {
   cmd_env = dictionary_env(),
   before_init = function(_, config)
     config.settings.cSpell.trustedWorkspace = false
+    config.cspell_file = 'package.json'
     for _, name in ipairs(config_files) do
       if vim.fn.filereadable(config.root_dir .. '/' .. name) == 1 then
+        config.cspell_file = name
         if name:match('%.[cm]?[jt]s$') then
           -- Executable configs use Neovim's native file trust before CSpell loads them.
           config.settings.cSpell.trustedWorkspace = vim.secure.read(config.root_dir .. '/' .. name) ~= nil
