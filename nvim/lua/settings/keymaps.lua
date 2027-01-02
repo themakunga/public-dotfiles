@@ -1,5 +1,10 @@
 local M = {}
 
+local toggle_values = {
+  ['true'] = 'false', ['false'] = 'true', True = 'False', False = 'True', TRUE = 'FALSE', FALSE = 'TRUE',
+  yes = 'no', no = 'yes', Yes = 'No', No = 'Yes', YES = 'NO', NO = 'YES',
+  ['0'] = '1', ['1'] = '0',
+}
 
 local keymaps = {
   -- Desactivar el espacio por defecto
@@ -13,6 +18,15 @@ local keymaps = {
   { mode = 'n', motion = '<S-Left>', cmd = ':bprevious<CR>', opts = { desc = 'Move to previous buffer' } },
   { mode = 'n', motion = '<S-Right>', cmd = ':bnext<CR>', opts = { desc = 'Move to next buffer' } },
   { mode = 'n', motion = '<leader>bx', cmd = ':bdelete<CR>', opts = { desc = 'Close buffer' } },
+  { mode = 'n', motion = '<leader>gd', cmd = '<cmd>DiffBandit git<CR>', opts = { desc = 'Open DiffBandit' } },
+  { mode = 'n', motion = '<leader>tb', cmd = function()
+    local replacement = toggle_values[vim.fn.expand('<cword>')]
+    if replacement then
+      vim.cmd('normal! ciw' .. replacement .. '\27')
+    else
+      vim.notify('No toggleable value under the cursor', vim.log.levels.WARN)
+    end
+  end, opts = { desc = 'Toggle boolean value' } },
 
   { mode = 'n', motion = '<A-j>', cmd = ':m .+1<CR>==', opts = { desc = 'Move line down' } },
   { mode = 'n', motion = '<A-Down>', cmd = ':m .+1<CR>==', opts = { desc = 'Move line down' } },

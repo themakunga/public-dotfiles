@@ -4,6 +4,10 @@ _G.Checker = require('core.checker')
 _G.CMD = require('core.cmd')
 _G.KM = require('core.keymapping')
 
+if vim.env.DIFFBANDIT_NVIM then
+  vim.opt.runtimepath:append(vim.env.DIFFBANDIT_NVIM)
+end
+
 Loader('settings.options')
 Loader('settings.keymaps')
 Loader('commands.init')

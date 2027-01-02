@@ -74,7 +74,6 @@ M.plugin = function()
       -- Git
       { '<leader>g', group = 'Git', icon = { icon = '󰊢', color = 'orange' } },
       { '<leader>gb', group = 'Blame / Buffer', icon = { icon = '󰊢', color = 'orange' } },
-      { '<leader>gd', group = 'Diff', icon = { icon = '', color = 'orange' } },
       { '<leader>gh', group = 'Hunks', icon = { icon = '', color = 'orange' } },
       { '<leader>gl', group = 'Log', icon = { icon = '󰒙', color = 'orange' } },
 
